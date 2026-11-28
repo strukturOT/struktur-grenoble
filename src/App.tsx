@@ -51,6 +51,7 @@ function App() {
           <Route path="admin/livraison" element={<RequireAdmin><Admin page="shipping" /></RequireAdmin>} />
           <Route path="admin/informations-legales" element={<RequireAdmin><Admin page="legal" /></RequireAdmin>} />
           <Route path="admin/commandes" element={<RequireAdmin><Admin page="orders" /></RequireAdmin>} />
+          <Route path="admin/commandes/:orderNumber" element={<RequireAdmin><Admin page="orders" /></RequireAdmin>} />
           <Route path="admin/messages" element={<RequireAdmin><Admin page="messages" /></RequireAdmin>} />
           <Route path="admin/clients" element={<RequireAdmin><Admin page="clients" /></RequireAdmin>} />
           <Route path="admin/acces" element={<RequireAdmin><Admin page="access" /></RequireAdmin>} />
