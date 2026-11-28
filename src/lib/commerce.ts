@@ -656,6 +656,38 @@ export interface StoreOrder {
   createdAt: string;
 }
 
+export interface OrderAddress {
+  fullName: string | null;
+  line1: string | null;
+  line2: string | null;
+  postalCode: string | null;
+  city: string | null;
+  state: string | null;
+  countryCode: string | null;
+  phone: string | null;
+}
+
+export interface OrderItem {
+  id: string;
+  productName: string;
+  variantName: string | null;
+  sku: string | null;
+  unitPriceCents: number;
+  quantity: number;
+}
+
+export interface AdminOrderDetails extends StoreOrder {
+  customerName: string | null;
+  email: string;
+  shippingAddress: OrderAddress | null;
+  billingAddress: OrderAddress | null;
+  subtotalCents: number;
+  shippingCents: number;
+  taxCents: number;
+  paidAt: string | null;
+  items: OrderItem[];
+}
+
 const mapOrder = (row: { id: string; user_id: string; order_number: number; status: string; payment_status: string; total_cents: number; currency: string; created_at: string }): StoreOrder => ({
   id: row.id,
   userId: row.user_id,
@@ -673,10 +705,110 @@ export async function getCustomerOrders() {
   return { data: ((data ?? []) as Array<Parameters<typeof mapOrder>[0]>).map(mapOrder), error };
 }
 
-export async function getAdminOrders() {
-  if (!supabase) return { data: [] as StoreOrder[], error: null };
-  const { data, error } = await supabase.from('orders').select('id, user_id, order_number, status, payment_status, total_cents, currency, created_at').order('created_at', { ascending: false }).limit(20);
-  return { data: ((data ?? []) as Array<Parameters<typeof mapOrder>[0]>).map(mapOrder), error };
+export async function getAdminOrders(pageIndex?: number) {
+  const emptyOrders = { data: [] as StoreOrder[], hasMore: false };
+  if (!supabase) return { ...emptyOrders, error: null };
+
+  const pageSize = 20;
+  const offset = (pageIndex ?? 0) * pageSize;
+  if (pageIndex !== undefined && (!Number.isInteger(pageIndex) || pageIndex < 0 || !Number.isSafeInteger(offset + pageSize))) {
+    return { ...emptyOrders, error: new Error('Numéro de page invalide.') };
+  }
+
+  const query = supabase.from('orders')
+    .select('id, user_id, order_number, status, payment_status, total_cents, currency, created_at')
+    .order('created_at', { ascending: false })
+    .order('order_number', { ascending: false });
+  const { data, error } = await (pageIndex === undefined ? query.limit(pageSize) : query.range(offset, offset + pageSize));
+  if (error) return { ...emptyOrders, error };
+
+  const rows = (data ?? []) as Array<Parameters<typeof mapOrder>[0]>;
+  return {
+    data: rows.slice(0, pageSize).map(mapOrder),
+    error: null,
+    hasMore: pageIndex !== undefined && rows.length > pageSize,
+  };
+}
+
+type OrderDetailsRow = Parameters<typeof mapOrder>[0] & {
+  email: string;
+  shipping_address: unknown;
+  billing_address: unknown;
+  subtotal_cents: number;
+  shipping_cents: number;
+  tax_cents: number;
+  paid_at: string | null;
+  order_items: Array<{
+    id: string;
+    product_name: string;
+    variant_name: string | null;
+    sku: string | null;
+    unit_price_cents: number;
+    quantity: number;
+  }> | null;
+};
+
+const optionalOrderText = (value: unknown) => typeof value === 'string' ? value.trim() || null : null;
+
+function mapOrderAddress(value: unknown): OrderAddress | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const snapshot = value as Record<string, unknown>;
+  const address: OrderAddress = {
+    fullName: optionalOrderText(snapshot.full_name),
+    line1: optionalOrderText(snapshot.line1),
+    line2: optionalOrderText(snapshot.line2),
+    postalCode: optionalOrderText(snapshot.postal_code),
+    city: optionalOrderText(snapshot.city),
+    state: optionalOrderText(snapshot.state),
+    countryCode: optionalOrderText(snapshot.country_code),
+    phone: optionalOrderText(snapshot.phone),
+  };
+  return Object.values(address).some(Boolean) ? address : null;
+}
+
+export async function getAdminOrderDetails(orderNumber: number): Promise<{ data: AdminOrderDetails | null; error: Error | null }> {
+  if (!supabase) return { data: null, error: new Error('La boutique n’est pas configurée.') };
+  const { data, error } = await supabase.from('orders')
+    .select(`
+      id, user_id, order_number, status, payment_status, total_cents, currency, created_at,
+      email, shipping_address, billing_address, subtotal_cents, shipping_cents, tax_cents, paid_at,
+      order_items (id, product_name, variant_name, sku, unit_price_cents, quantity)
+    `)
+    .eq('order_number', orderNumber)
+    .order('created_at', { referencedTable: 'order_items' })
+    .order('id', { referencedTable: 'order_items' })
+    .maybeSingle();
+  if (error || !data) return { data: null, error };
+
+  const row = data as OrderDetailsRow;
+  const billingAddress = mapOrderAddress(row.billing_address);
+  let customerName = billingAddress?.fullName ?? null;
+  if (!customerName) {
+    const { data: profile } = await supabase.from('profiles').select('full_name').eq('id', row.user_id).maybeSingle();
+    customerName = optionalOrderText(profile?.full_name);
+  }
+  return {
+    data: {
+      ...mapOrder(row),
+      customerName,
+      email: row.email,
+      shippingAddress: mapOrderAddress(row.shipping_address),
+      billingAddress,
+      subtotalCents: row.subtotal_cents,
+      shippingCents: row.shipping_cents,
+      taxCents: row.tax_cents,
+      paidAt: row.paid_at,
+      items: (row.order_items ?? []).map((item) => ({
+        id: item.id,
+        productName: item.product_name,
+        variantName: item.variant_name,
+        sku: item.sku,
+        unitPriceCents: item.unit_price_cents,
+        quantity: item.quantity,
+      })),
+    },
+    error: null,
+  };
 }
 
 export async function startStripeCheckout(
