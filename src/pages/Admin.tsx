@@ -6,6 +6,7 @@ import { NavLink, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../auth/AuthProvider';
 import { createCategory, createProduct, deleteCategory, formatMoney, getAdminCategories, getAdminCustomers, getAdminMessages, getAdminOrders, getAdminProducts, productImage, productPrice, setProductsOutlet, updateCategory, type ContactMessage, type ProductStatus, type ProductVariant, type StoreCategory, type StoreCustomer, type StoreOrder, type StoreProduct, updateCustomerRole, updateMessageStatus, updateProduct, updateProductStatus } from '../lib/commerce';
 import { AdminOperations } from '../components/AdminOperations';
+import AdminOrders from '../components/AdminOrders';
 import { Logo } from '../components/Logo';
 import { formatFileSize } from '../lib/imageOptimization';
 import AdminShipping from '../components/AdminShipping';
@@ -35,7 +36,8 @@ const Admin = ({ page = 'overview' }: { page?: AdminPage }) => {
   const [productLoadError, setProductLoadError] = useState<string | null>(null);
   const [panelProduct, setPanelProduct] = useState<StoreProduct | null | undefined>(undefined);
   const [panelCategory, setPanelCategory] = useState<StoreCategory | null | undefined>(undefined);
-  const [shippingRefresh, setShippingRefresh] = useState(0);
+  const [refreshKey, setRefreshKey] = useState(0);
+  const refreshSection = () => setRefreshKey((value) => value + 1);
   const [catalogueFilters, setCatalogueFilters] = useState<AdminCatalogFilters>({ status: 'all', stock: 'all', query: '' });
   const [catalogueMessage, setCatalogueMessage] = useState<{ text: string; error: boolean } | null>(null);
   const [statusUpdatingId, setStatusUpdatingId] = useState<string | null>(null);
@@ -53,7 +55,7 @@ const Admin = ({ page = 'overview' }: { page?: AdminPage }) => {
     setIsLoading(true);
     const needsProducts = page === 'overview' || page === 'catalogue' || page === 'pending' || page === 'promotions';
     const needsCategories = needsProducts || page === 'categories';
-    const needsOrders = page === 'overview' || page === 'orders' || page === 'clients';
+    const needsOrders = page === 'overview' || page === 'clients';
     const needsCustomers = page === 'overview' || page === 'clients' || page === 'access';
     const needsMessages = page === 'overview' || page === 'messages';
     const [productResult, categoryResult, orderResult, customerResult, messageResult] = await Promise.all([
@@ -141,7 +143,7 @@ const Admin = ({ page = 'overview' }: { page?: AdminPage }) => {
 
   return (
     <div className="admin-light min-h-screen bg-[#0b0b0c] text-[#f2f0ec]">
-      <AdminNavigation adminName={profile?.fullName} pendingCount={['overview', 'catalogue', 'pending', 'promotions'].includes(page) && !isLoading ? pendingCount : undefined} onRefresh={() => { void loadDashboard(); setShippingRefresh((value) => value + 1); }} isLoading={isLoading} />
+      <AdminNavigation adminName={profile?.fullName} pendingCount={['overview', 'catalogue', 'pending', 'promotions'].includes(page) && !isLoading ? pendingCount : undefined} onRefresh={() => { void loadDashboard(); refreshSection(); }} isLoading={isLoading} />
       <main className="mx-auto max-w-[1560px] px-5 pb-16 pt-36 md:ml-[248px] md:px-10 md:pt-12 xl:px-14">
         {page === 'overview' && <section className="border-b border-white/10 pb-10">
           <p className="mb-4 text-[11px] font-semibold uppercase tracking-[0.06em] text-struktur-orange">Struktur · opérations</p>
@@ -175,14 +177,11 @@ const Admin = ({ page = 'overview' }: { page?: AdminPage }) => {
           {isLoading ? <TableSkeleton rows={4} /> : categories.length > 0 ? <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">{categories.map((category) => <CategoryCard key={category.id} category={category} onEdit={setPanelCategory} onDelete={async () => { if (category.slug === 'outlet') return; if (!window.confirm(`Supprimer « ${category.name} » ? Les produits resteront dans le catalogue.`)) return; try { await deleteCategory(category); await loadDashboard(); } catch (error) { window.alert(error instanceof Error ? error.message : 'Impossible de supprimer la catégorie.'); } }} />)}</div> : <EmptyWorkspace icon={<Tags size={26} />} title="Aucune catégorie." detail="Commencez par créer un univers pour structurer votre boutique." actionLabel="Créer une catégorie" onAction={() => setPanelCategory(null)} />}
         </section>}
 
-        {page === 'orders' && <section className="py-4">
-          <SectionHeading eyebrow="Ventes" title="Commandes" detail={`${orders.length} récente${orders.length > 1 ? 's' : ''}`} />
-          {isLoading ? <TableSkeleton rows={3} /> : orders.length > 0 ? <div className="overflow-x-auto border-y border-white/10"><table className="w-full min-w-[680px] text-left"><thead className="border-b border-white/10 text-[10px] uppercase tracking-[0.06em] text-white/40"><tr><th className="px-3 py-4 font-medium">Commande</th><th className="px-3 py-4 font-medium">Date</th><th className="px-3 py-4 font-medium">Paiement</th><th className="px-3 py-4 font-medium">Statut</th><th className="px-3 py-4 font-medium">Total</th></tr></thead><tbody>{orders.map((order) => <OrderRow key={order.id} order={order} />)}</tbody></table></div> : <EmptyWorkspace icon={<ShoppingBag size={26} />} title="Aucune commande à afficher." detail="Les commandes apparaîtront ici uniquement après confirmation du paiement sécurisé." />}
-        </section>}
-        {page === 'shipping' && <AdminShipping refreshKey={shippingRefresh} />}
-        {page === 'pending' && <AdminPending products={products} loading={isLoading} refreshKey={shippingRefresh} />}
+        {page === 'orders' && <AdminOrders refreshKey={refreshKey} onRetry={refreshSection} />}
+        {page === 'shipping' && <AdminShipping refreshKey={refreshKey} />}
+        {page === 'pending' && <AdminPending products={products} loading={isLoading} refreshKey={refreshKey} />}
         {page === 'promotions' && <AdminPromotions products={products} loading={isLoading} error={productLoadError} onSaved={loadDashboard} />}
-        {page === 'legal' && <AdminLegal refreshKey={shippingRefresh} />}
+        {page === 'legal' && <AdminLegal refreshKey={refreshKey} />}
         {page === 'messages' && <AdminOperations section="messages" customers={customers} messages={messages} orders={orders} onRoleChange={changeRole} onMessageStatusChange={changeMessageStatus} />}
         {page === 'clients' && <AdminOperations section="clients" customers={customers} messages={messages} orders={orders} onRoleChange={changeRole} onMessageStatusChange={changeMessageStatus} />}
         {page === 'access' && <AdminOperations section="access" customers={customers} messages={messages} orders={orders} onRoleChange={changeRole} onMessageStatusChange={changeMessageStatus} />}
@@ -225,8 +224,6 @@ const ProductRow = ({ product, onStatusChange, onEdit, statusDisabled, isSaving,
     <td className="px-3 py-4"><button type="button" disabled={statusDisabled} onClick={() => onEdit(product)} className="border-b border-white/30 pb-1 text-[10px] font-medium uppercase tracking-[0.06em] text-white/70 transition-colors hover:border-struktur-orange hover:text-struktur-orange">Modifier</button></td>
   </tr>;
 };
-
-const OrderRow = ({ order }: { order: StoreOrder }) => <tr className="border-b border-white/10 last:border-0"><td className="px-3 py-4 font-display text-lg">#{order.orderNumber}</td><td className="px-3 py-4 text-sm text-white/60">{new Intl.DateTimeFormat('fr-FR', { dateStyle: 'medium' }).format(new Date(order.createdAt))}</td><td className="px-3 py-4"><span className={`rounded-full px-2.5 py-1 text-[10px] uppercase tracking-[0.06em] ${order.paymentStatus === 'paid' ? 'bg-green-400/10 text-green-300' : 'bg-white/10 text-white/55'}`}>{order.paymentStatus}</span></td><td className="px-3 py-4 text-xs uppercase tracking-[0.06em] text-white/65">{order.status.replaceAll('_', ' ')}</td><td className="px-3 py-4 text-sm">{formatMoney(order.totalCents, order.currency)}</td></tr>;
 
 const TableSkeleton = ({ rows }: { rows: number }) => <div className="space-y-px border-y border-white/10 bg-white/10">{Array.from({ length: rows }).map((_, index) => <div key={index} className="h-20 animate-pulse bg-[#0b0b0c]" />)}</div>;
 
