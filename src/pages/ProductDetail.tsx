@@ -5,6 +5,7 @@ import { motion, useReducedMotion } from 'framer-motion';
 import { useCart } from '../cart/CartProvider';
 import TextReveal from '../components/TextReveal';
 import { useProduct } from '../hooks/useProducts';
+import { usePurchasesEnabled } from '../hooks/usePurchasesEnabled';
 import { productPricing, variantPricing } from '../lib/promotions.mjs';
 import PriceDisplay from '../components/PriceDisplay';
 import { isSupabaseConfigured } from '../lib/supabase';
@@ -16,6 +17,7 @@ const ProductDetail = () => {
   const { slug } = useParams();
   const { product, loading, error } = useProduct(slug);
   const { addLine } = useCart();
+  const { enabled: purchasesEnabled, notice } = usePurchasesEnabled();
   const [searchParams, setSearchParams] = useSearchParams();
   const selectedVariantId = searchParams.get('variante');
   const [selectedColorway, setSelectedColorway] = useState<string | null>(null);
@@ -67,7 +69,7 @@ const ProductDetail = () => {
   };
 
   const handleAddToCart = () => {
-    if (!selectedVariant || !isAvailable) return;
+    if (!purchasesEnabled || !selectedVariant || !isAvailable) return;
     const selectedImage = visibleImages[0] ?? product.images[0];
     const variantName = hasColorways ? `${currentColorway} · EU ${selectedVariant.name || selectedVariant.attributes.size || ''}` : selectedVariant.name;
     addLine({ variantId: selectedVariant.id, productId: product.id, name: product.name, brand: product.brand, variantName, imageUrl: selectedImage?.imageUrl ?? null, priceCents: chosenPrice, originalPriceCents: pricing.originalPriceCents, promotionPercentage: pricing.percentage, currency: product.currency });
@@ -88,8 +90,10 @@ const ProductDetail = () => {
           {product.description && <p className="mt-8 max-w-lg text-base font-light leading-relaxed text-theme-ink/65">{product.description}</p>}
           {hasColorways && <section className="mt-9" aria-label="Choix du coloris"><div className="mb-4 flex items-end justify-between gap-4"><p className="text-xs font-medium uppercase tracking-[0.06em]">Choisir un coloris</p><p className="text-[10px] uppercase tracking-[0.06em] text-theme-ink/55">{currentColorway}</p></div><div className="grid grid-cols-3 gap-2 sm:grid-cols-4">{colorways.map((colorway) => { const swatchImage = product.images.find((image) => image.colorway === colorway); const active = colorway === currentColorway; return <button type="button" key={colorway} aria-label={`Choisir le coloris ${colorway}`} aria-pressed={active} onClick={() => { setSelectedColorway(colorway); chooseVariant(null); }} className={`group overflow-hidden border text-left transition-colors ${active ? 'border-theme-ink ring-1 ring-theme-ink' : 'border-theme-ink/15 hover:border-theme-ink/55'}`}><span className="block aspect-[1.35] bg-theme-surface p-1.5"><img src={swatchImage?.imageUrl} alt="" className="h-full w-full object-contain mix-blend-multiply transition-transform duration-300 group-hover:scale-105" loading="lazy" /></span><span className="block px-2 py-2 text-[10px] leading-tight text-theme-ink/70">{colorway}</span></button>; })}</div></section>}
           <div className="mt-8 border-y border-theme-ink/10 py-6"><div className="mb-4 flex items-end justify-between"><p className="text-xs font-medium uppercase tracking-[0.06em]">{hasFormats ? 'Choisir un format' : 'Choisir une taille'}</p><p className="text-[10px] uppercase tracking-[0.06em] text-theme-ink/45">Stock en direct</p></div><div className="grid grid-cols-4 gap-2">{colorVariants.map((variant) => { const active = selectedVariant?.id === variant.id; const soldOut = variant.stockQuantity < 1; return <button type="button" key={variant.id} disabled={soldOut} aria-pressed={active} aria-label={`${hasColorways ? 'Pointure EU' : hasFormats ? 'Format' : 'Taille'} ${variant.attributes.size || variant.name || variant.sku}${soldOut ? ' — indisponible' : ''}`} onClick={() => chooseVariant(variant.id)} className={`min-h-12 border px-2 text-xs transition-colors ${active ? 'border-theme-ink bg-theme-ink text-theme-canvas' : 'border-theme-ink/20 hover:border-theme-ink/60'} ${soldOut ? 'cursor-not-allowed opacity-40 line-through' : ''}`}>{hasColorways ? `EU ${variant.attributes.size || variant.name}` : variant.name || variant.sku}</button>; })}</div>{hasColorways && colorVariants.every((variant) => variant.stockQuantity < 1) && <p className="mt-3 text-xs text-theme-ink/50">Aucune taille disponible dans ce coloris pour le moment.</p>}</div>
-          <button type="button" disabled={!isAvailable || !selectedVariant} onClick={handleAddToCart} className={`mt-6 flex w-full items-center justify-center gap-3 py-5 text-xs font-medium uppercase tracking-[0.06em] transition-colors ${isAvailable ? wasAdded ? 'bg-theme-ink text-theme-canvas' : 'bg-struktur-orange text-white hover:bg-[#ff5511]' : 'cursor-not-allowed bg-theme-ink/10 text-theme-ink/50'}`}>{wasAdded ? <Check size={16} /> : <ShoppingBag size={16} />}{!hasAvailableSizes ? 'Indisponible' : !selectedVariant ? hasFormats ? 'Choisir un format' : 'Choisir une taille' : wasAdded ? 'Ajouté au panier' : 'Ajouter au panier'}</button>
-          {wasAdded && <Link to="/panier" className="mt-4 block py-2 text-center text-sm underline underline-offset-4">Voir mon panier</Link>}
+          {purchasesEnabled ? <>
+            <button type="button" disabled={!isAvailable || !selectedVariant} onClick={handleAddToCart} className={`mt-6 flex w-full items-center justify-center gap-3 py-5 text-xs font-medium uppercase tracking-[0.06em] transition-colors ${isAvailable ? wasAdded ? 'bg-theme-ink text-theme-canvas' : 'bg-struktur-orange text-white hover:bg-[#ff5511]' : 'cursor-not-allowed bg-theme-ink/10 text-theme-ink/50'}`}>{wasAdded ? <Check size={16} /> : <ShoppingBag size={16} />}{!hasAvailableSizes ? 'Indisponible' : !selectedVariant ? hasFormats ? 'Choisir un format' : 'Choisir une taille' : wasAdded ? 'Ajouté au panier' : 'Ajouter au panier'}</button>
+            {wasAdded && <Link to="/panier" className="mt-4 block py-2 text-center text-sm underline underline-offset-4">Voir mon panier</Link>}
+          </> : <p role="status" className="mt-6 border-l-2 border-struktur-orange pl-3 text-sm text-theme-ink/70">{notice}</p>}
         </div></div>
       </div>
     </div>

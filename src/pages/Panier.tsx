@@ -5,6 +5,7 @@ import { useCart } from '../cart/CartProvider';
 import { cartLineProblem } from '../cart/cartState';
 import { usePendingCheckout } from '../cart/usePendingCheckout';
 import { useShippingSettings } from '../hooks/useShippingSettings';
+import { usePurchasesEnabled } from '../hooks/usePurchasesEnabled';
 import { useAuth } from '../auth/AuthProvider';
 import { formatMoney } from '../lib/commerce';
 import PriceDisplay from '../components/PriceDisplay';
@@ -12,8 +13,9 @@ import PriceDisplay from '../components/PriceDisplay';
 const Panier = () => {
   const { lines, checkoutKey, itemCount, setQuantity, removeLine, refreshCart, isRefreshing, refreshError, pricesUpdated, canCheckout } = useCart();
   const { user, isConfigured } = useAuth();
-  const { pendingCheckout, expired, isChecking, error: pendingError, refreshPendingCheckout } = usePendingCheckout(checkoutKey, user?.id);
-  const canResume = Boolean(pendingCheckout?.url && !expired && !isChecking);
+  const { enabled: purchasesEnabled, notice } = usePurchasesEnabled();
+  const { pendingCheckout, expired, isChecking, error: pendingError, refreshPendingCheckout } = usePendingCheckout(checkoutKey, purchasesEnabled ? user?.id : undefined);
+  const canResume = Boolean(purchasesEnabled && pendingCheckout?.url && !expired && !isChecking);
   const { settings: shipping, isLoading: shippingLoading, error: shippingError, refreshShippingSettings } = useShippingSettings();
   const shippingReady = Boolean(shipping && !shippingLoading && !shippingError);
   const quote = canResume ? pendingCheckout : null;
@@ -23,7 +25,7 @@ const Panier = () => {
   useEffect(() => { void refreshCart(); }, [refreshCart]);
 
   if (lines.length === 0) {
-    return <div className="flex min-h-screen flex-col items-center justify-center px-6 pb-24 pt-32 text-center"><ShoppingBag size={32} strokeWidth={1.4} className="mb-5 text-theme-ink/35" /><h1 className="font-display text-4xl">Votre panier est vide.</h1><p className="mt-3 max-w-md font-light text-theme-ink/60">Découvrez les pièces disponibles dans la boutique.</p><Link to="/boutique" className="mt-8 border-b border-struktur-orange pb-1 text-xs font-medium uppercase tracking-[0.06em] text-struktur-orange transition-colors hover:border-theme-ink hover:text-theme-ink">Voir la boutique</Link></div>;
+    return <div className="flex min-h-screen flex-col items-center justify-center px-6 pb-24 pt-32 text-center"><ShoppingBag size={32} strokeWidth={1.4} className="mb-5 text-theme-ink/35" /><h1 className="font-display text-4xl">Votre panier est vide.</h1><p className="mt-3 max-w-md font-light text-theme-ink/60">{purchasesEnabled ? 'Découvrez les pièces disponibles dans la boutique.' : notice}</p><Link to="/boutique" className="mt-8 border-b border-struktur-orange pb-1 text-xs font-medium uppercase tracking-[0.06em] text-struktur-orange transition-colors hover:border-theme-ink hover:text-theme-ink">Voir la boutique</Link></div>;
   }
 
   return (
@@ -46,7 +48,7 @@ const Panier = () => {
                 <div className="flex items-center border border-theme-ink/15">
                   <button type="button" onClick={() => setQuantity(line.variantId, line.quantity - 1)} className="p-2.5 transition-colors hover:text-struktur-orange" aria-label={`Diminuer la quantité de ${line.name}`}><Minus size={14} /></button>
                   <span className="w-8 text-center text-xs">{line.quantity}</span>
-                  <button type="button" onClick={() => setQuantity(line.variantId, line.quantity + 1)} disabled={!verified || line.quantity >= Math.min(line.stockQuantity ?? 0, 10)} className="p-2.5 transition-colors hover:text-struktur-orange disabled:cursor-not-allowed disabled:opacity-30" aria-label={`Augmenter la quantité de ${line.name}`}><Plus size={14} /></button>
+                  <button type="button" onClick={() => setQuantity(line.variantId, line.quantity + 1)} disabled={!purchasesEnabled || !verified || line.quantity >= Math.min(line.stockQuantity ?? 0, 10)} className="p-2.5 transition-colors hover:text-struktur-orange disabled:cursor-not-allowed disabled:opacity-30" aria-label={`Augmenter la quantité de ${line.name}`}><Plus size={14} /></button>
                 </div>
                 <button type="button" onClick={() => removeLine(line.variantId)} className="inline-flex items-center gap-2 text-[10px] uppercase tracking-[0.06em] text-theme-ink/45 transition-colors hover:text-struktur-orange"><Trash2 size={13} />Retirer</button>
               </div>
@@ -66,8 +68,10 @@ const Panier = () => {
           {(refreshError || pendingError || (!canResume && shippingError)) && <p role="alert" className="mt-5 text-xs leading-relaxed text-red-600">{refreshError || pendingError || shippingError}</p>}
           {!canCheckout && !canResume && !isRefreshing && !refreshError && <p className="mt-5 text-xs leading-relaxed text-theme-ink/65">Vérifiez les articles signalés dans votre panier pour continuer.</p>}
           <button type="button" onClick={() => { void refreshCart(); void refreshPendingCheckout().catch(() => {}); void refreshShippingSettings(); }} disabled={isRefreshing || isChecking || shippingLoading} className="mt-5 inline-flex items-center gap-2 text-[10px] uppercase tracking-[0.06em] text-theme-ink/60 hover:text-struktur-orange disabled:opacity-50"><RefreshCw size={13} className={isRefreshing || shippingLoading ? 'animate-spin' : ''} />{isRefreshing || isChecking || shippingLoading ? 'Actualisation…' : 'Actualiser le panier'}</button>
-          {!user && <p className="mt-6 border border-struktur-orange/30 bg-struktur-orange/5 p-4 text-xs leading-relaxed text-theme-ink/70">Connectez-vous avant le paiement pour retrouver vos commandes dans votre espace client.</p>}
-          {isConfigured && canResume
+          {purchasesEnabled && !user && <p className="mt-6 border border-struktur-orange/30 bg-struktur-orange/5 p-4 text-xs leading-relaxed text-theme-ink/70">Connectez-vous avant le paiement pour retrouver vos commandes dans votre espace client.</p>}
+          {!purchasesEnabled
+            ? <p role="status" className="mt-6 border-l-2 border-struktur-orange pl-3 text-sm text-theme-ink/70">{notice}</p>
+            : isConfigured && canResume
             ? <Link to="/checkout" className="mt-6 block w-full bg-struktur-orange py-4 text-center text-xs font-medium uppercase tracking-[0.06em] text-white transition-colors hover:bg-[#ff5511]">Reprendre le paiement</Link>
             : isConfigured && canCheckout && !isChecking && !pendingError && shippingReady
             ? <Link to={user ? '/checkout' : '/compte?next=/panier'} className="mt-6 block w-full bg-struktur-orange py-4 text-center text-xs font-medium uppercase tracking-[0.06em] text-white transition-colors hover:bg-[#ff5511]">{user ? 'Passer au paiement' : 'Se connecter pour payer'}</Link>

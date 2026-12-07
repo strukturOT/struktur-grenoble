@@ -5,16 +5,20 @@ import { useCart } from '../cart/CartProvider';
 import { cartLineProblem } from '../cart/cartState';
 import { usePendingCheckout } from '../cart/usePendingCheckout';
 import { useShippingSettings } from '../hooks/useShippingSettings';
+import { usePurchasesEnabled } from '../hooks/usePurchasesEnabled';
 import { useAuth } from '../auth/AuthProvider';
 import { formatMoney, getCheckoutOrderBySession, isStripeCheckoutUrl, startStripeCheckout, type StoreOrder } from '../lib/commerce';
 import PriceDisplay from '../components/PriceDisplay';
+import { getPurchasesEnabled } from '../lib/purchases';
+import { PURCHASES_PAUSED_MESSAGE } from '../../supabase/functions/_shared/purchases';
 
 const wait = (milliseconds: number) => new Promise((resolve) => window.setTimeout(resolve, milliseconds));
 
 const Checkout = () => {
   const { lines, checkoutKey, clearCart, refreshCart, isRefreshing, refreshError, pricesUpdated, canCheckout } = useCart();
   const { user, isLoading } = useAuth();
-  const { pendingCheckout, expired, isChecking, error: pendingError, refreshPendingCheckout } = usePendingCheckout(checkoutKey, user?.id);
+  const { status, enabled: purchasesEnabled, notice } = usePurchasesEnabled();
+  const { pendingCheckout, expired, isChecking, error: pendingError, refreshPendingCheckout } = usePendingCheckout(checkoutKey, purchasesEnabled ? user?.id : undefined);
   const canResume = Boolean(pendingCheckout?.url && !expired && !isChecking);
   const { settings: shipping, isLoading: shippingLoading, error: shippingError, refreshShippingSettings } = useShippingSettings();
   const shippingReady = Boolean(shipping && !shippingLoading && !shippingError);
@@ -29,8 +33,8 @@ const Checkout = () => {
   const total = useMemo(() => lines.reduce((sum, line) => sum + line.priceCents * line.quantity, 0), [lines]);
 
   useEffect(() => {
-    if (!returnedFromStripe && !isLoading && user) void refreshCart();
-  }, [isLoading, refreshCart, returnedFromStripe, user]);
+    if (purchasesEnabled && !returnedFromStripe && !isLoading && user) void refreshCart();
+  }, [isLoading, purchasesEnabled, refreshCart, returnedFromStripe, user]);
 
   useEffect(() => {
     if (!returnedFromStripe || !sessionId || !user || confirmedOrder) return;
@@ -54,7 +58,16 @@ const Checkout = () => {
     return () => { cancelled = true; };
   }, [clearCart, confirmedOrder, returnedFromStripe, sessionId, user]);
 
-  if (isLoading) {
+  if (!returnedFromStripe && !purchasesEnabled && status !== 'loading') {
+    return <div className="mx-auto flex min-h-screen max-w-2xl flex-col items-center justify-center px-6 pb-24 pt-32 text-center">
+      <ShoppingBag size={32} strokeWidth={1.4} className="text-struktur-orange" />
+      <h1 className="mt-6 font-display text-4xl">{status === 'paused' ? 'Achats en ligne suspendus' : 'Paiement indisponible'}</h1>
+      <p className="mt-4 text-theme-ink/65">{notice}</p>
+      <Link to="/boutique" className="mt-8 border-b border-struktur-orange pb-1 text-xs uppercase tracking-[0.06em] text-struktur-orange">Voir la boutique</Link>
+    </div>;
+  }
+
+  if (isLoading || (!returnedFromStripe && status === 'loading')) {
     return <div className="flex min-h-screen items-center justify-center"><LoaderCircle className="animate-spin text-struktur-orange" /></div>;
   }
   if (!user) return <Navigate to="/compte?next=/checkout" replace />;
@@ -77,6 +90,7 @@ const Checkout = () => {
     setError(null);
     setIsRedirecting(true);
     try {
+      if (!await getPurchasesEnabled()) throw new Error(PURCHASES_PAUSED_MESSAGE);
       const pending = await refreshPendingCheckout();
       if (pending && Number.isFinite(pending.expiresAt) && pending.expiresAt > Date.now()) {
         if (!pending.url || !isStripeCheckoutUrl(pending.url)) throw new Error('Votre paiement est encore en préparation. Réessayez dans quelques instants.');

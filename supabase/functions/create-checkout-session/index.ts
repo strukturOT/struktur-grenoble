@@ -3,6 +3,7 @@ import { corsHeaders, jsonResponse, safeError } from '../_shared/http.ts';
 import { adminClient, userClient } from '../_shared/supabase.ts';
 import { resolveShippingSettings } from '../_shared/shipping.ts';
 import { checkoutOrderError } from '../_shared/checkout-errors.ts';
+import { PURCHASES_PAUSED_MESSAGE, PURCHASES_SETTING_KEY, PURCHASES_UNAVAILABLE_MESSAGE, readPurchasesEnabled } from '../_shared/purchases.ts';
 
 interface CheckoutLineInput {
   variantId: string;
@@ -17,6 +18,63 @@ interface CheckoutRequest {
 }
 
 const stripeSecret = Deno.env.get('STRIPE_SECRET_KEY') ?? '';
+
+async function purchasesEnabled(admin: ReturnType<typeof adminClient>) {
+  const { data, error } = await admin.from('site_settings').select('value').eq('key', PURCHASES_SETTING_KEY).maybeSingle();
+  if (error) throw error;
+  return readPurchasesEnabled(data);
+}
+
+async function expireOpenSession(stripe: Stripe, sessionId: string) {
+  try {
+    await stripe.checkout.sessions.expire(sessionId);
+  } catch (error) {
+    const session = await stripe.checkout.sessions.retrieve(sessionId);
+    if (session.status === 'open') throw error;
+  }
+}
+
+async function setPurchasesEnabled(request: Request) {
+  const authorization = request.headers.get('authorization');
+  if (!authorization) return jsonResponse(request, { error: 'Connexion requise.' }, 401);
+
+  const user = userClient(authorization);
+  const { data: { user: account }, error: authError } = await user.auth.getUser();
+  if (authError || !account) return jsonResponse(request, { error: 'Session invalide. Reconnectez-vous.' }, 401);
+
+  const { data: isAdmin, error: roleError } = await user.rpc('is_admin');
+  if (roleError || isAdmin !== true) return jsonResponse(request, { error: 'Accès administrateur requis.' }, 403);
+
+  const body = await request.json().catch(() => null);
+  if (typeof body?.enabled !== 'boolean') return jsonResponse(request, { error: 'Statut de vente invalide.' }, 400);
+
+  // The writer uses the same admin RLS policy as other site settings.
+  const updatedAt = new Date();
+  const { error } = await user.from('site_settings')
+    .upsert({ key: PURCHASES_SETTING_KEY, value: body.enabled, updated_at: updatedAt.toISOString() }, { onConflict: 'key' });
+  if (error) return jsonResponse(request, { error: 'Impossible d’enregistrer le statut des ventes.' }, 503);
+
+  if (!body.enabled) {
+    try {
+      if (!stripeSecret) throw new Error('Stripe is not configured');
+      const stripe = new Stripe(stripeSecret, { httpClient: Stripe.createFetchHttpClient() });
+      const cutoff = Math.floor(updatedAt.getTime() / 1000);
+      const origin = siteUrl();
+      // Shop sessions expire after 30 minutes. Include overlap for requests already in progress.
+      for await (const session of stripe.checkout.sessions.list({ status: 'open', created: { gte: cutoff - 3600, lte: cutoff }, limit: 100 })) {
+        if (session.mode !== 'payment' || session.payment_link || !session.metadata?.order_id
+          || session.metadata.order_id !== session.client_reference_id || !session.success_url) continue;
+        const successUrl = new URL(session.success_url);
+        if (successUrl.origin === origin && successUrl.pathname === '/checkout') await expireOpenSession(stripe, session.id);
+      }
+    } catch (error) {
+      console.error('Unable to verify expiration of Stripe sessions', error);
+      return jsonResponse(request, { enabled: false, error: 'Les nouveaux paiements sont bloqués. Réessayez pour vérifier la fermeture des tentatives déjà ouvertes.' }, 503);
+    }
+  }
+
+  return jsonResponse(request, { enabled: body.enabled });
+}
 
 function currentShipping(admin: ReturnType<typeof adminClient>) {
   return resolveShippingSettings(async () => {
@@ -34,11 +92,14 @@ function siteUrl() {
 }
 
 Deno.serve(async (request) => {
-  if (request.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders(request) });
+  if (request.method === 'OPTIONS') {
+    return new Response('ok', { headers: { ...corsHeaders(request), 'Access-Control-Allow-Methods': 'GET, POST, PUT, OPTIONS' } });
+  }
   if (request.method === 'GET') {
     try { return jsonResponse(request, { shipping: await currentShipping(adminClient()) }); }
     catch { return jsonResponse(request, { error: 'Impossible de vérifier les frais de livraison. Réessayez avant le paiement.' }, 503); }
   }
+  if (request.method === 'PUT') return setPurchasesEnabled(request);
   if (request.method !== 'POST') return jsonResponse(request, { error: 'Méthode non autorisée.' }, 405);
 
   let orderId: string | null = null;
@@ -46,6 +107,13 @@ Deno.serve(async (request) => {
   let createdOrder = false;
   let stripe: Stripe | null = null;
   const admin = adminClient();
+
+  try {
+    if (!await purchasesEnabled(admin)) return jsonResponse(request, { error: PURCHASES_PAUSED_MESSAGE }, 503);
+  } catch (error) {
+    console.error('Unable to read online purchase setting', error);
+    return jsonResponse(request, { error: PURCHASES_UNAVAILABLE_MESSAGE }, 503);
+  }
 
   try {
     const authorization = request.headers.get('authorization');
@@ -164,6 +232,17 @@ Deno.serve(async (request) => {
       .eq('id', order.id)
       .eq('payment_status', 'pending');
     if (saveError) throw saveError;
+
+    // Close a Stripe session created by a request already running when sales were paused.
+    const stillEnabled = await purchasesEnabled(admin).catch((error) => {
+      console.error('Unable to recheck online purchase setting', error);
+      return false;
+    });
+    if (!stillEnabled) {
+      try { await expireOpenSession(stripe, session.id); }
+      catch (error) { console.error('Unable to expire a newly created Stripe session', error); }
+      return jsonResponse(request, { error: PURCHASES_PAUSED_MESSAGE }, 503);
+    }
 
     return jsonResponse(request, { url: session.url, orderId: order.id });
   } catch (error) {

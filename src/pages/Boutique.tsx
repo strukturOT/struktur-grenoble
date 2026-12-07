@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import ProductGrid from '../components/ProductGrid';
 import { useCategories, useProducts } from '../hooks/useProducts';
+import { usePurchasesEnabled } from '../hooks/usePurchasesEnabled';
 import { productPrice } from '../lib/commerce';
 import { brandKey, brandNames } from '../lib/brands';
 import { productInCategory } from '../lib/catalogMembership.mjs';
@@ -9,6 +10,7 @@ import { productInCategory } from '../lib/catalogMembership.mjs';
 export default function Boutique() {
   const { products, loading, error } = useProducts({ order: 'mixed' });
   const { categories, loading: categoriesLoading } = useCategories();
+  const { status, notice } = usePurchasesEnabled();
   const [searchParams] = useSearchParams();
   const [sort, setSort] = useState('selection');
   const activeCategory = categories.find((category) => category.slug === searchParams.get('categorie')) ?? null;
@@ -34,6 +36,7 @@ export default function Boutique() {
       <header className="mb-8 md:mb-10">
         <h1 className="break-words font-display text-4xl font-medium md:text-6xl">{activeBrand || 'La boutique.'}</h1>
         <p className="mt-3 text-sm text-theme-ink/65 md:text-base">Streetwear, sneakers et accessoires. La sélection STRUKTUR.</p>
+        {status === 'paused' && <p className="mt-4 border-l-2 border-struktur-orange pl-3 text-sm text-theme-ink/70">{notice}</p>}
         {activeBrand && <Link to="/marques" className="mt-4 inline-flex min-h-11 items-center text-sm underline underline-offset-4 hover:text-struktur-orange">Toutes les marques</Link>}
       </header>
       <nav aria-label="Filtrer les produits par collection" className="capsule-rail -mx-4 mb-7 flex gap-2 overflow-x-auto px-4 pb-2 md:mx-0 md:mb-9 md:flex-wrap md:px-0">
