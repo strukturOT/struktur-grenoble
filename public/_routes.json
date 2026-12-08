@@ -1,14 +1,18 @@
 {
   "version": 1,
-  "include": [
-    "/produit/*",
-    "/categorie/*",
-    "/sitemap.xml",
-    "/sitemap-products.xml",
-    "/sitemap-categories.xml",
-    "/plan-du-site",
-    "/cgv",
-    "/mentions-legales"
-  ],
-  "exclude": []
+  "include": ["/*"],
+  "exclude": [
+    "/assets/*",
+    "/brand/*",
+    "/fonts/*",
+    "/images/*",
+    "/apple-touch-icon.png",
+    "/favicon-32.png",
+    "/favicon.svg",
+    "/icons.svg",
+    "/maintenance.css",
+    "/robots.txt",
+    "/sitemap-pages.xml",
+    "/sitemap-journal.xml"
+  ]
 }

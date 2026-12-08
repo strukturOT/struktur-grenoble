@@ -1,5 +1,8 @@
 import { useEffect, useLayoutEffect, useRef } from 'react';
 import { Outlet, useLocation } from 'react-router-dom';
+import RequireAdmin from '../auth/RequireAdmin';
+import { useMaintenanceStatus } from '../hooks/useMaintenanceStatus';
+import { isAdminPath, isAdminSignIn, maintenanceMarkup } from '../lib/maintenance.mjs';
 import Header from './Header';
 import Footer from './Footer';
 import RouteSeo from './RouteSeo';
@@ -40,18 +43,30 @@ const ScrollToTop = () => {
 };
 
 const SiteLayout = () => {
-  const { pathname } = useLocation();
-  const isAdminRoute = pathname.startsWith('/admin');
+  const { pathname, search } = useLocation();
+  const { enabled: maintenance } = useMaintenanceStatus({ watch: true });
 
-  if (isAdminRoute) {
+  if (isAdminPath(pathname)) {
     return (
       <>
         <ScrollToTop />
         <main>
-          <Outlet />
+          {maintenance ? <RequireAdmin><Outlet /></RequireAdmin> : <Outlet />}
         </main>
       </>
     );
+  }
+
+  if (maintenance !== false && isAdminSignIn(pathname, search)) {
+    return <><ScrollToTop /><RouteSeo /><Outlet context={{ adminSignIn: true }} /></>;
+  }
+
+  if (maintenance) {
+    return <>
+      <title>Maintenance en cours | STRUKTUR</title>
+      <link rel="stylesheet" href="/maintenance.css" />
+      <div dangerouslySetInnerHTML={{ __html: maintenanceMarkup }} />
+    </>;
   }
 
   return (

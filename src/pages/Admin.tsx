@@ -10,6 +10,7 @@ import AdminOrders from '../components/AdminOrders';
 import { Logo } from '../components/Logo';
 import { formatFileSize } from '../lib/imageOptimization';
 import AdminShipping from '../components/AdminShipping';
+import AdminMaintenance from '../components/AdminMaintenance';
 import AdminPurchases from '../components/AdminPurchases';
 import AdminLegal from '../components/AdminLegal';
 import AdminPending from '../components/AdminPending';
@@ -149,6 +150,7 @@ const Admin = ({ page = 'overview' }: { page?: AdminPage }) => {
         {page === 'overview' && <section className="border-b border-white/10 pb-10">
           <p className="mb-4 text-[11px] font-semibold uppercase tracking-[0.06em] text-struktur-orange">Struktur · opérations</p>
           <div className="flex flex-col gap-7 lg:flex-row lg:items-end lg:justify-between"><div><h1 className="text-5xl font-display tracking-tight sm:text-6xl xl:text-7xl">Tableau de bord</h1><p className="mt-3 max-w-lg text-sm font-light leading-relaxed text-white/50">Les indicateurs essentiels, avec un accès direct à chaque espace de gestion.</p></div><NavLink to="/admin/catalogue" className="inline-flex w-fit items-center gap-3 bg-struktur-orange px-5 py-3.5 text-xs font-medium uppercase tracking-[0.06em] text-white transition-colors hover:bg-[#ff5511]"><Plus size={16} />Nouveau produit</NavLink></div>
+          <AdminMaintenance refreshKey={refreshKey} />
           <AdminPurchases refreshKey={refreshKey} />
           <div className="mt-10 grid grid-cols-2 gap-px overflow-hidden border border-white/10 bg-white/10 lg:grid-cols-7"><Metric label="Produits publiés" value={metrics.published} icon={<Package size={17} />} /><Metric label="Stock total" value={metrics.inventory} icon={<Box size={17} />} /><Metric label="Stock bas" value={metrics.lowStock} icon={<AlertTriangle size={17} />} warning={metrics.lowStock > 0} /><Metric label="Commandes à traiter" value={metrics.activeOrders} icon={<ShoppingBag size={17} />} /><Metric label="CA encaissé" value={formatMoney(metrics.paidRevenue)} icon={<CheckCircle2 size={17} />} /><Metric label="Clients" value={metrics.clients} icon={<UsersRound size={17} />} /><Metric label="Messages nouveaux" value={metrics.newMessages} icon={<Mail size={17} />} warning={metrics.newMessages > 0} /></div>
           <div className="mt-10 grid gap-px border border-white/10 bg-white/10 md:grid-cols-2 xl:grid-cols-4"><DashboardLink to="/admin/catalogue" label="Catalogue" detail="Produits, variantes et stock" icon={<Layers3 size={18} />} /><DashboardLink to="/admin/promotions" label="Promotions" detail="Remises, prix et calendrier" icon={<Percent size={18} />} /><DashboardLink to="/admin/commandes" label="Commandes" detail="Ventes et traitement" icon={<ShoppingBag size={18} />} /><DashboardLink to="/admin/messages" label="Messages" detail="Demandes clients" icon={<Mail size={18} />} /></div>

@@ -36,6 +36,8 @@ Do not put a Supabase `secret`/`service_role` key in Vite environment variables.
 - `/admin` — role-protected product and order administration
 - `/admin/livraison` — admin-only delivery fee and label, in EUR including tax
 
+The **Maintenance du site** control on the admin dashboard displays a full-page notice on public pages. It saves only the `maintenance_enabled` entry in `site_settings`, using the existing administrator policy. The **Ventes en ligne** control remains separate. Brief edge caching can delay a public status change by up to five seconds.
+
 ## Data model and security
 
 The migration creates profiles, categories, products, variants, product images, carts, addresses, orders, order items, settings and the `product-images` Storage bucket. It enables Row Level Security on every exposed table.
@@ -85,7 +87,7 @@ Subscribe it to `checkout.session.completed`, `checkout.session.async_payment_su
 
 Every production build generates `robots.txt`, canonical page/category/product sitemaps, `llms.txt`, a catalogue snapshot, and initial public HTML from Supabase. Product-guide pages canonicalize to their matching product instead of submitting duplicate product facts as separate articles. Product rows whose slug starts with `test-` are excluded. Admin, account, cart, and checkout routes are marked `noindex`.
 
-Scoped Cloudflare Pages Functions serve `/produit/:slug`, `/categorie/:slug`, `/plan-du-site`, `/sitemap.xml`, `/sitemap-products.xml` and `/sitemap-categories.xml` from current public Supabase data. Publishing, archiving or editing a product in the admin updates these pages and sitemaps without a new Git deployment. Unknown/archived products return HTTP 404; catalogue outages return HTTP 503 with `Retry-After`, rather than a false 404 or an empty success page. Other pages, assets and private app routes retain static delivery. `public/_routes.json` keeps Function invocations restricted to these catalogue routes. The XML sitemaps are standard machine-readable XML; `/plan-du-site` is the searchable HTML directory for visitors and does not rely on browser XSLT support.
+Cloudflare Pages Functions serve `/produit/:slug`, `/categorie/:slug`, `/plan-du-site`, `/sitemap.xml`, `/sitemap-products.xml` and `/sitemap-categories.xml` from current public Supabase data. Publishing, archiving or editing a product in the admin updates these pages and sitemaps without a new Git deployment. Unknown and archived products return HTTP 404. Catalogue outages return HTTP 503 with `Retry-After`. The maintenance middleware runs before public documents and passes requests through to their usual handlers when the site is open. The routes configuration excludes static assets, and the middleware preserves admin sign-in and machine sitemaps during maintenance. `/plan-du-site` is the searchable HTML directory for visitors.
 
 Run `npm run build` before using `wrangler pages dev dist`: the build produces the compiled app shell and `.seo/public-config.json` used by Functions. This generated file contains only the public Supabase origin, publishable/anon key and site/redirect policy already exposed by the browser application. Never add server credentials to it or replace its explicit public-field whitelist with an environment dump. Function code has no Node runtime dependencies and reads the catalogue anonymously under the public database policies.
 
